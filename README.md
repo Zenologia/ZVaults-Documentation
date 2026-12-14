@@ -5,7 +5,7 @@
 
 [Buy This Plugin](https://builtbybit.com/creators/zenologia.480010/) or [Join my discord](https://discord.gg/RTr4XXJQqd)
 
-A per-player, per-vault cooldown system for Minecraft trial vaults — built for Paper 26.1.x servers on Java 25.
+A per-player, per-vault cooldown system for Minecraft trial vaults, built for Paper 26.1.2+ on Java 25.
 Drop it in and every `TRIAL_KEY` / `OMINOUS_TRIAL_KEY` interaction is gated by a configurable delay, tracked by block position + player UUID, with three pluggable storage backends and a polished admin command suite.
 
 ZVaults wraps the vanilla trial vault mechanic without replacing it: vanilla still dispenses loot, and ZVaults decides whether the player is allowed to re-roll the vault yet. Cooldowns are only recorded after vanilla *confirms* loot was dispensed, so missed interactions never eat a player's cooldown.
