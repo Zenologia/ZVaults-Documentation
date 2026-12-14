@@ -159,6 +159,12 @@ admin:
   reload:        "&aConfiguration reloaded."
 ```
 
+### Updating messages
+
+ZVaults adds missing keys to `messages.yml` on startup and on `/zvaults reload`. To restore one default, delete that key and reload. An empty string (`""`) counts as a value.
+
+The old `force-unlock.success` message said everyone could open the vault again. The new wording makes it clear that player cooldowns still apply. ZVaults replaces the message only if it matches the old default exactly. Your own wording stays in place.
+
 ### Tokens
 
 | Token | Where it appears | Meaning |
@@ -406,7 +412,7 @@ The plugin's data folder is `plugins/ZVaults/`. Files listed with an **✓** are
 | File | Created by | When it appears |
 |---|---|---|
 | ✓ `config.yml` | Plugin | On first enable (copied from bundled resource if absent). |
-| ✓ `messages.yml` | Plugin | On first enable (copied from bundled resource if absent). |
+| ✓ `messages.yml` | Plugin | Created if missing on startup or `/zvaults reload`. |
 | `data.yml` | YAML backend | Only after the first cooldown commit. An empty-file guard prevents it from being materialized until there is real state to persist. |
 | `ZVaults.db` | SQLite backend | On first enable when `storage.type: sqlite`. |
 
@@ -568,7 +574,7 @@ After uninstall there is no residual effect on the Minecraft world:
 
 If you later reinstall ZVaults onto a server that still has the data folder:
 
-- `config.yml` + `messages.yml` are preserved as-is.
+- ZVaults keeps your `config.yml` and custom messages. See [Updating messages](#updating-messages) for how it handles missing keys and the old force-unlock message.
 - `data.yml` / `ZVaults.db` are re-loaded into the cache on enable.
 - MySQL: the existing `cooldowns` table is reused (the `CREATE TABLE IF NOT EXISTS` is idempotent).
 
