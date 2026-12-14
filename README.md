@@ -490,12 +490,12 @@ Quick-reference for the most common "why isn't this working?" questions.
 
 1. Confirm the player does **not** have `zvaults.bypass`. Ops receive this node by default, so any op-level account will bypass the check.
 2. Confirm the player has `zvaults.use` (default `true`). If they don't, the click is cancelled outright — you'll see no cooldown message, no deny sound, and the vault won't open.
-3. Enable `debug.cooldown-start-log: true` and open a vault — you should see `Cooldown start confirmed: ...` in the log. If you don't, the right-click isn't reaching ZVaults at all (likely another plugin is cancelling the event before ZVaults runs).
+3. Set `debug.cooldown-start-log: true`, run `/zvaults reload` and open a vault. `Cooldown start confirmed` means the timestamp was saved. If it’s missing, check whether the click was denied, the vault still exists and the player received a reward. Look for a storage warning in the log too.
 4. Check `cooldowns.normal` / `cooldowns.ominous` are non-zero. Zero is a valid value that records timestamps but never denies.
 
 ### Cooldowns apply to op players who shouldn't be affected
 
-This happens when the player has a stored timestamp but no longer has `zvaults.bypass`. Common causes: a permissions plugin is explicitly negating `zvaults.bypass` for their group, or they recorded a timestamp earlier while un-opped. Bypass only skips the *check* — it never deletes existing timestamps. Fix by running `/zvaults resetplayer <name>` or by restoring `zvaults.bypass` for that player.
+Check the player’s effective `zvaults.bypass` permission in that world. A saved timestamp by itself can’t put someone on cooldown while they have bypass. Once they lose it, the last open counts again, even if they were op at the time.
 
 ### The "cooldown" message shows the wrong time
 
