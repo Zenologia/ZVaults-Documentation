@@ -424,8 +424,8 @@ The plugin's data folder is `plugins/ZVaults/`. Files listed with an **✓** are
 
 ### About MySQL
 
-- No files are created inside `plugins/ZVaults/` — all state lives in the configured external database.
-- Reset by truncating the `cooldowns` table or running `/zvaults resetglobal`.
+- MySQL stores the cooldowns. You’ll still find `config.yml` and `messages.yml` in `plugins/ZVaults/` on each server.
+- `/zvaults resetglobal` clears the table and the current server’s cache. Other servers can still have old entries in memory.
 
 ### What ZVaults does **not** create
 
