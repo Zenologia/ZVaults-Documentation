@@ -5,7 +5,7 @@
 
 [Buy This Plugin](https://builtbybit.com/creators/zenologia.480010/) or [Join my discord](https://discord.gg/RTr4XXJQqd)
 
-A per-player, per-vault cooldown system for Minecraft trial vaults — built for Paper 26.1.x servers on Java 25.
+A per-player, per-vault cooldown system for Minecraft trial vaults, built for Paper 26.1.2+ on Java 25.
 Drop it in and every `TRIAL_KEY` / `OMINOUS_TRIAL_KEY` interaction is gated by a configurable delay, tracked by block position + player UUID, with three pluggable storage backends and a polished admin command suite.
 
 ZVaults wraps the vanilla trial vault mechanic without replacing it: vanilla still dispenses loot, and ZVaults decides whether the player is allowed to re-roll the vault yet. Cooldowns are only recorded after vanilla *confirms* loot was dispensed, so missed interactions never eat a player's cooldown.
@@ -15,7 +15,7 @@ ZVaults wraps the vanilla trial vault mechanic without replacing it: vanilla sti
 - ✅ Per-player, per-vault cooldown tracking (keyed on `world:x:y:z` + UUID).
 - ✅ Separate durations for normal and ominous vaults.
 - ✅ Timestamp is only written after vanilla confirms the vault actually dispensed loot.
-- ✅ Auto-clears the vault's rewarded-players entry when a player's cooldown expires, so they can open again with no admin action needed.
+- ✅ Clears the player’s entry from the vault’s reward list automatically.
 - ✅ Three storage backends out of the box — YAML (default), SQLite, and MySQL (all SQL paths via HikariCP).
 - ✅ Admin force-unlock (sneak + right-click) that clears the vault's rewarded-players list so the vault can dispense again.
 - ✅ `zvaults.bypass` that skips the cooldown **check** but still records the timestamp — so revoking bypass puts the player on cooldown from their last open.
@@ -23,7 +23,7 @@ ZVaults wraps the vanilla trial vault mechanic without replacing it: vanilla sti
 - ✅ Per-player and global cooldown wipes.
 - ❌ Not a loot-table editor; ZVaults does not change what the vault drops.
 - ❌ Not a throttle per time window — it enforces one cooldown per (player, vault) pair at a time, not N opens per hour.
-- ❌ Storage backend (`storage.type`) is **not** hot-reloadable — changing it requires a full server restart.
+- ❌ Changing `storage.type` or the MySQL connection settings requires a full server restart.
 - ❌ Trial keys only; the listener ignores any other held item.
 
 ---
@@ -33,7 +33,7 @@ ZVaults wraps the vanilla trial vault mechanic without replacing it: vanilla sti
 - 🔐 Per-player / per-vault cooldown tracking
 - 🗝️ Independent cooldowns for **normal** and **ominous** vaults
 - ✨ Deferred cooldown write — only commits after vanilla dispenses loot
-- 🔁 Automatic rewarded-player reset when a cooldown expires (no manual step to re-open)
+- 🔁 Automatic cleanup of the vault’s rewarded-player list
 - 💾 Three storage backends (YAML, SQLite, MySQL) selectable at enable-time
 - 🛡️ Admin force-unlock (sneak + right-click with a trial key)
 - 🎯 Bypass permission that still records timestamps (respected on revoke)
@@ -73,7 +73,7 @@ ZVaults wraps the vanilla trial vault mechanic without replacing it: vanilla sti
    ```
    /zvaults reload
    ```
-   > **Note:** If you change `storage.type`, run a **full server restart**. Switching backends at runtime is not supported.
+   > **Note:** Restart the server if you changed `storage.type` or any of the MySQL connection settings.
 
 ---
 
@@ -149,7 +149,7 @@ cooldown-denied:
   zero-minutes-zero-seconds: "&7You may re-open this vault in &eless than a second&7."
 
 force-unlock:
-  success: "&aVault force-unlocked. All players may now open this vault."
+  success: "&aVault reward history cleared. Player cooldowns still apply."
 
 admin:
   getdelay:      "&7Normal cooldown: &e{normal}s&7 | Ominous cooldown: &e{ominous}s&7."
@@ -158,6 +158,12 @@ admin:
   reset-player:  "&aCooldown data wiped for &e{player}&a."
   reload:        "&aConfiguration reloaded."
 ```
+
+### Updating messages
+
+ZVaults adds missing keys to `messages.yml` on startup and on `/zvaults reload`. To restore one default, delete that key and reload. An empty string (`""`) counts as a value.
+
+The old `force-unlock.success` message said everyone could open the vault again. The new wording makes it clear that player cooldowns still apply. ZVaults replaces the message only if it matches the old default exactly. Your own wording stays in place.
 
 ### Tokens
 
@@ -180,10 +186,10 @@ All commands are subcommands of `/zvaults`. Tab-completion is provided for the s
 | Command | Description | Permission |
 |---|---|---|
 | `/zvaults getdelay` | Print current normal and ominous cooldown durations. | `zvaults.admin.getdelay` |
-| `/zvaults setdelay <normal> [ominous]` | Update cooldowns live. `<normal>` is required; `[ominous]` is optional. Values must be `≥ 0`. Saves `config.yml` and reloads settings in place. | `zvaults.admin.setdelay` |
+| `/zvaults setdelay <normal> [ominous]` | Set cooldowns in whole seconds (0 or more). Omit the second value to keep the current ominous cooldown. Changes take effect immediately and are saved to `config.yml`. If the file is invalid, the command leaves it untouched. | `zvaults.admin.setdelay` |
 | `/zvaults resetglobal` | Wipe **all** cooldown data from cache + storage. | `zvaults.admin.reset.global` |
-| `/zvaults resetplayer <player>` | Wipe cooldown data for one player. Works on offline players — the UUID is resolved from the username you provide. | `zvaults.admin.reset.player` |
-| `/zvaults reload` | Re-read `config.yml` and `messages.yml`. Emits a warning if `storage.type` changed (requires a restart to take effect). | `zvaults.admin.reload` |
+| `/zvaults resetplayer <player>` | Clear one player’s cooldowns, even while they’re offline. If there’s nothing saved for that name, the command tells you. | `zvaults.admin.reset.player` |
+| `/zvaults reload` | Reload `config.yml` and `messages.yml`. If either file is invalid, ZVaults reports the failure and keeps the last working settings. | `zvaults.admin.reload` |
 
 > **Note:** Only the `/zvaults` root command is registered — there are no built-in aliases.
 
@@ -194,7 +200,7 @@ All commands are subcommands of `/zvaults`. Tab-completion is provided for the s
 | Node | Default | Effect |
 |---|---|---|
 | `zvaults.use` | `true` (all players) | Required to interact with vaults under the ZVaults cooldown system. Negate it and the player's vault clicks are silently blocked by the plugin. |
-| `zvaults.bypass` | `op` | Skips the cooldown **check** — the player can always open the vault. The timestamp is still recorded, so revoking this node subjects the player to cooldown from their last open. |
+| `zvaults.bypass` | `op` | Skips the cooldown check. The last open still counts if you revoke bypass. |
 | `zvaults.forceunlock` | `op` | Allows sneak + right-click with a trial key to clear the vault's rewarded-players list (see [Force unlock](#force-unlock)). |
 | `zvaults.admin.getdelay` | `op` | `/zvaults getdelay`. |
 | `zvaults.admin.setdelay` | `op` | `/zvaults setdelay`. |
@@ -207,7 +213,7 @@ All commands are subcommands of `/zvaults`. Tab-completion is provided for the s
 
 ## Storage backends
 
-ZVaults ships three storage backends. The backend is selected once at enable-time from `storage.type` in `config.yml` — **changing it later requires a full server restart**. All three back an in-memory cache that is hydrated from the active backend on startup; every cooldown read hits the cache, and writes are mirrored to both cache and backend.
+ZVaults reads cooldowns into memory when the server starts. It checks that local copy on each click and updates it after a successful write.
 
 ### YAML (default)
 
@@ -239,7 +245,7 @@ b7a3e0f2-4c1a-4f44-9c35-9b3c5e4f1e77:
 - JDBC URL template: `jdbc:mysql://<host>:<port>/<database>?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC`
 - Pool: HikariCP with a max pool size of 10 connections (pool name `ZVaults-MySQL`).
 - The database must already exist — ZVaults does not issue `CREATE DATABASE`.
-- Recommended for networks where multiple servers need to share cooldown state against a common DB. Note: ZVaults does not push live cache-invalidation events between servers — each server's cache is hydrated once at enable-time.
+> **Sharing a database?** Each server keeps its own copy of the cooldowns. If a player opens a vault on one server, a second server can still let them open it straight away. The same goes for resets. `/zvaults reload` won’t refresh that copy.
 
 ### SQL schema (SQLite + MySQL)
 
@@ -262,9 +268,9 @@ Upserts use `ON CONFLICT(player_uuid, vault_key) DO UPDATE` on SQLite and `ON DU
 |---|---|---|---|
 | `yaml` | None | Small servers, quick install | Human-readable; every write flushes to disk. |
 | `sqlite` | Minimal | Single server wanting DB semantics | Max 1 pool connection; zero ops overhead. |
-| `mysql` | External DB | Multi-server setups sharing cooldowns | Requires pre-created database and network access. |
+| `mysql` | External DB | Keeping cooldowns in an existing database | Each server has its own cache. Changes don’t sync live. |
 
-> **Reminder:** changing `storage.type` at runtime is **not** supported. Run a full server restart after swapping backends. `/zvaults reload` will log a warning if it detects `storage.type` changed and will not switch the live backend.
+> **Restart the server** after changing `storage.type` or any of the MySQL connection settings. `/zvaults reload` keeps the existing connection.
 
 ---
 
@@ -274,7 +280,7 @@ Upserts use `ON CONFLICT(player_uuid, vault_key) DO UPDATE` on SQLite and `ON DU
 
 ### What bypass does
 
-- Skips the "is this player still on cooldown?" gate — the player is never denied.
+- Skips the time check on a normal vault open. The player still needs `zvaults.use`.
 - Still records a timestamp **after** vanilla confirms the vault dispensed loot. The write path is identical to a non-bypass open.
 - The timestamp lands in cache + active storage backend (and, for YAML, the `data.yml` file is flushed immediately).
 
@@ -291,7 +297,7 @@ Concretely:
 
 ### What bypass does **not** do
 
-- Does **not** skip the force-unlock path — a sneaking player with a trial key always goes through the force-unlock branch (which requires `zvaults.forceunlock`, not `zvaults.bypass`).
+- Force unlock has its own permission, `zvaults.forceunlock`. Bypass won’t grant it.
 - Does **not** suppress the debug trace — `debug.cooldown-start-log: true` will still log bypass-triggered cooldown writes.
 - Does **not** imply `zvaults.use`. If `zvaults.use` is negated, the player's vault click is blocked before the bypass branch is ever reached.
 
@@ -303,7 +309,7 @@ Vanilla trial vaults keep a per-vault list of players who've already been reward
 
 ### How to trigger it
 
-**Sneak** (Shift) + **right-click** a `VAULT` block while holding a **trial key** (`TRIAL_KEY` or `OMINOUS_TRIAL_KEY`). The player must have the `zvaults.forceunlock` permission (default `op`).
+**Sneak** (Shift) + **right-click** the vault with a `TRIAL_KEY` or `OMINOUS_TRIAL_KEY` in your **main hand**. You’ll need `zvaults.forceunlock` (default `op`).
 
 ### What it does
 
@@ -406,7 +412,7 @@ The plugin's data folder is `plugins/ZVaults/`. Files listed with an **✓** are
 | File | Created by | When it appears |
 |---|---|---|
 | ✓ `config.yml` | Plugin | On first enable (copied from bundled resource if absent). |
-| ✓ `messages.yml` | Plugin | On first enable (copied from bundled resource if absent). |
+| ✓ `messages.yml` | Plugin | Created if missing on startup or `/zvaults reload`. |
 | `data.yml` | YAML backend | Only after the first cooldown commit. An empty-file guard prevents it from being materialized until there is real state to persist. |
 | `ZVaults.db` | SQLite backend | On first enable when `storage.type: sqlite`. |
 
@@ -424,8 +430,8 @@ The plugin's data folder is `plugins/ZVaults/`. Files listed with an **✓** are
 
 ### About MySQL
 
-- No files are created inside `plugins/ZVaults/` — all state lives in the configured external database.
-- Reset by truncating the `cooldowns` table or running `/zvaults resetglobal`.
+- MySQL stores the cooldowns. You’ll still find `config.yml` and `messages.yml` in `plugins/ZVaults/` on each server.
+- `/zvaults resetglobal` clears the table and the current server’s cache. Other servers can still have old entries in memory.
 
 ### What ZVaults does **not** create
 
@@ -442,7 +448,7 @@ Behavior that isn't obvious from the config or command list, grouped by where ad
 ### Permissions
 
 - `zvaults.use` defaults to `true` — **all players** are under cooldown logic by default. Negating it causes ZVaults to cancel the click and silently deny both the block and item interaction. The player sees no cooldown message and no deny sound; the vault simply doesn't open.
-- The `zvaults.use` check is only evaluated on a **non-sneaking** click. A sneaking right-click with a trial key takes the force-unlock branch first, so a player with only `zvaults.forceunlock` (and no `zvaults.use`) can still force-unlock a vault.
+- Force unlock only needs `zvaults.forceunlock`. For regular opens, ZVaults checks `zvaults.use` whichever hand holds the key.
 - `zvaults.bypass` and `zvaults.forceunlock` are independent — granting one does **not** grant the other.
 - `zvaults.admin.*` does **not** include `zvaults.use` or `zvaults.bypass`. Admins who also need to open vaults need those nodes explicitly.
 
@@ -460,24 +466,26 @@ Behavior that isn't obvious from the config or command list, grouped by where ad
 
 ### Trial keys and force unlock
 
-- Only sneaking with a `TRIAL_KEY` or `OMINOUS_TRIAL_KEY` triggers the force-unlock branch. Any other held item (or an empty hand) is ignored entirely by the plugin.
+- Use either hand for a regular vault open. The force unlock shortcut only works with a trial key in your main hand.
 - Force unlock does not consume the trial key and does not dispense loot — the player must right-click again (without sneaking) to trigger the vanilla dispense.
-- If the player is sneaking but lacks `zvaults.forceunlock`, ZVaults does **not** apply cooldown enforcement to that click — the plugin bails out of its own logic and lets vanilla handle the interaction normally. There is no permission combination that makes a sneaking + trial-key click hit the cooldown gate; sneaking is always routed to the force-unlock branch, which either unlocks the vault or defers to vanilla.
+- If you sneak without `zvaults.forceunlock`, the usual permission and cooldown checks still apply.
 
 ### Storage & reload
 
-- `/zvaults reload` re-reads `config.yml` and `messages.yml`, and restarts the autosave timer with the new interval. It does **not** swap storage backends — changing `storage.type` requires a full server restart.
+- A successful `/zvaults reload` restarts the autosave timer with the new interval. If the reload fails, the timer stays on its previous schedule.
+- ZVaults warns if `storage.type` differs from the backend in use. Restart the server to switch backends or apply new MySQL connection settings.
 - Shared MySQL: each server keeps its own in-memory cache hydrated once at enable-time. If you reset cooldowns via SQL on one server while others are running, their caches will still serve the stale timestamps until they restart or the entries are individually overwritten.
 
 ### Server timing
 
-- Cooldowns are measured in wall-clock milliseconds, not tick counts. Changing the server clock (NTP jumps, VM host migration) can cause cooldowns to appear shorter/longer than configured for already-running timers.
-- The cooldown write is deferred **one tick** after the interaction so vanilla can confirm the reward. If the server shuts down in that tick window the timestamp is lost — the player is not penalized.
+- At each click, ZVaults compares the time since the last open with the **current** delay. A change to `/zvaults setdelay` applies on the next click.
+- The vault’s reward list runs on server ticks. ZVaults schedules cleanup when it confirms the open, using 20 ticks per second of the original delay. Changing the delay won’t move that task. On a laggy server the cleanup can run late.
+- Confirmation happens one tick after the click. Until then, extra clicks from that player on the same vault are ignored. If the server shuts down before confirmation, there’s no new timestamp.
 
 ### Vault state
 
 - ZVaults never modifies loot tables, trial-spawner configs, or ominous-trial-key recipes.
-- ZVaults **does** modify the vault's rewarded-players list in two places during a normal open: (1) just before the click is allowed through, to remove the player so vanilla will dispense to them again, and (2) when the cooldown elapses, to remove the player again so they can re-open without admin intervention. Between those two points the plugin only *reads* the list — one tick after the click it checks whether vanilla actually re-added the player (proof the dispense happened) before writing the cooldown timestamp. The force-unlock branch performs a broader version of the same clear for every player on the vault.
+- Before an eligible click, ZVaults removes the player from the vault’s reward list. If vanilla adds them back, ZVaults records the open and schedules cleanup. A new opening replaces that player’s previous cleanup task for the same vault.
 - Removing the vault block while a player has an active cooldown leaves an orphan entry in storage. The prune sweep cleans it up once the retention window elapses.
 
 ---
@@ -490,12 +498,12 @@ Quick-reference for the most common "why isn't this working?" questions.
 
 1. Confirm the player does **not** have `zvaults.bypass`. Ops receive this node by default, so any op-level account will bypass the check.
 2. Confirm the player has `zvaults.use` (default `true`). If they don't, the click is cancelled outright — you'll see no cooldown message, no deny sound, and the vault won't open.
-3. Enable `debug.cooldown-start-log: true` and open a vault — you should see `Cooldown start confirmed: ...` in the log. If you don't, the right-click isn't reaching ZVaults at all (likely another plugin is cancelling the event before ZVaults runs).
+3. Set `debug.cooldown-start-log: true`, run `/zvaults reload` and open a vault. `Cooldown start confirmed` means the timestamp was saved. If it’s missing, check whether the click was denied, the vault still exists and the player received a reward. Look for a storage warning in the log too.
 4. Check `cooldowns.normal` / `cooldowns.ominous` are non-zero. Zero is a valid value that records timestamps but never denies.
 
 ### Cooldowns apply to op players who shouldn't be affected
 
-This happens when the player has a stored timestamp but no longer has `zvaults.bypass`. Common causes: a permissions plugin is explicitly negating `zvaults.bypass` for their group, or they recorded a timestamp earlier while un-opped. Bypass only skips the *check* — it never deletes existing timestamps. Fix by running `/zvaults resetplayer <name>` or by restoring `zvaults.bypass` for that player.
+Check the player’s effective `zvaults.bypass` permission in that world. A saved timestamp by itself can’t put someone on cooldown while they have bypass. Once they lose it, the last open counts again, even if they were op at the time.
 
 ### The "cooldown" message shows the wrong time
 
@@ -505,9 +513,13 @@ This happens when the player has a stored timestamp but no longer has `zvaults.b
 
 This is intentional. The YAML backend does not create `data.yml` until the first cooldown is committed. Have any player (bypass or not) successfully open a vault and the file will appear on the next write.
 
+### “Reload failed. Previous settings kept. Check the console.”
+
+A failed reload leaves your cooldowns alone, even if you set them to `0`. Look for `Could not reload ZVaults` in the server log, fix the file named there and run `/zvaults reload` again. Use `/zvaults getdelay` to check both values.
+
 ### Changing `storage.type` in `config.yml` has no effect
 
-`storage.type` is only read once at plugin enable. `/zvaults reload` will log a warning and keep the currently-active backend. **Restart the server** to switch backends.
+`/zvaults reload` checks the configured type against the backend the server started with. If they differ, it logs a warning. Restart the server to switch backends or pick up new MySQL connection settings.
 
 ### `/zvaults` commands return "unknown command"
 
@@ -528,7 +540,7 @@ This means the plugin failed to enable. Check the startup log for a `Failed to e
 
 - Player must have `zvaults.forceunlock` (default `op`).
 - Player must be **sneaking** when right-clicking.
-- Player must be holding a `TRIAL_KEY` or `OMINOUS_TRIAL_KEY` in the **main hand**. Off-hand clicks are ignored.
+- Put the `TRIAL_KEY` or `OMINOUS_TRIAL_KEY` in your **main hand**. An off-hand key counts as a regular open.
 - Target block must be a `VAULT` block. Trial spawners are not vaults.
 
 ### Too much log spam after enabling debug
@@ -567,7 +579,7 @@ After uninstall there is no residual effect on the Minecraft world:
 
 If you later reinstall ZVaults onto a server that still has the data folder:
 
-- `config.yml` + `messages.yml` are preserved as-is.
+- ZVaults keeps your `config.yml` and custom messages. See [Updating messages](#updating-messages) for how it handles missing keys and the old force-unlock message.
 - `data.yml` / `ZVaults.db` are re-loaded into the cache on enable.
 - MySQL: the existing `cooldowns` table is reused (the `CREATE TABLE IF NOT EXISTS` is idempotent).
 
