@@ -15,7 +15,7 @@ ZVaults wraps the vanilla trial vault mechanic without replacing it: vanilla sti
 - ✅ Per-player, per-vault cooldown tracking (keyed on `world:x:y:z` + UUID).
 - ✅ Separate durations for normal and ominous vaults.
 - ✅ Timestamp is only written after vanilla confirms the vault actually dispensed loot.
-- ✅ Auto-clears the vault's rewarded-players entry when a player's cooldown expires, so they can open again with no admin action needed.
+- ✅ Clears the player’s entry from the vault’s reward list automatically.
 - ✅ Three storage backends out of the box — YAML (default), SQLite, and MySQL (all SQL paths via HikariCP).
 - ✅ Admin force-unlock (sneak + right-click) that clears the vault's rewarded-players list so the vault can dispense again.
 - ✅ `zvaults.bypass` that skips the cooldown **check** but still records the timestamp — so revoking bypass puts the player on cooldown from their last open.
@@ -33,7 +33,7 @@ ZVaults wraps the vanilla trial vault mechanic without replacing it: vanilla sti
 - 🔐 Per-player / per-vault cooldown tracking
 - 🗝️ Independent cooldowns for **normal** and **ominous** vaults
 - ✨ Deferred cooldown write — only commits after vanilla dispenses loot
-- 🔁 Automatic rewarded-player reset when a cooldown expires (no manual step to re-open)
+- 🔁 Automatic cleanup of the vault’s rewarded-player list
 - 💾 Three storage backends (YAML, SQLite, MySQL) selectable at enable-time
 - 🛡️ Admin force-unlock (sneak + right-click with a trial key)
 - 🎯 Bypass permission that still records timestamps (respected on revoke)
@@ -471,13 +471,14 @@ Behavior that isn't obvious from the config or command list, grouped by where ad
 
 ### Server timing
 
-- Cooldowns are measured in wall-clock milliseconds, not tick counts. Changing the server clock (NTP jumps, VM host migration) can cause cooldowns to appear shorter/longer than configured for already-running timers.
-- The cooldown write is deferred **one tick** after the interaction so vanilla can confirm the reward. If the server shuts down in that tick window the timestamp is lost — the player is not penalized.
+- At each click, ZVaults compares the time since the last open with the **current** delay. A change to `/zvaults setdelay` applies on the next click.
+- The vault’s reward list runs on server ticks. ZVaults schedules cleanup when it confirms the open, using 20 ticks per second of the original delay. Changing the delay won’t move that task. On a laggy server the cleanup can run late.
+- Confirmation happens one tick after the click. Until then, extra clicks from that player on the same vault are ignored. If the server shuts down before confirmation, there’s no new timestamp.
 
 ### Vault state
 
 - ZVaults never modifies loot tables, trial-spawner configs, or ominous-trial-key recipes.
-- ZVaults **does** modify the vault's rewarded-players list in two places during a normal open: (1) just before the click is allowed through, to remove the player so vanilla will dispense to them again, and (2) when the cooldown elapses, to remove the player again so they can re-open without admin intervention. Between those two points the plugin only *reads* the list — one tick after the click it checks whether vanilla actually re-added the player (proof the dispense happened) before writing the cooldown timestamp. The force-unlock branch performs a broader version of the same clear for every player on the vault.
+- Before an eligible click, ZVaults removes the player from the vault’s reward list. If vanilla adds them back, ZVaults records the open and schedules cleanup. A new opening replaces that player’s previous cleanup task for the same vault.
 - Removing the vault block while a player has an active cooldown leaves an orphan entry in storage. The prune sweep cleans it up once the retention window elapses.
 
 ---
