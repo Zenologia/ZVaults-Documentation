@@ -149,7 +149,7 @@ cooldown-denied:
   zero-minutes-zero-seconds: "&7You may re-open this vault in &eless than a second&7."
 
 force-unlock:
-  success: "&aVault force-unlocked. All players may now open this vault."
+  success: "&aVault reward history cleared. Player cooldowns still apply."
 
 admin:
   getdelay:      "&7Normal cooldown: &e{normal}s&7 | Ominous cooldown: &e{ominous}s&7."
@@ -182,7 +182,7 @@ All commands are subcommands of `/zvaults`. Tab-completion is provided for the s
 | `/zvaults getdelay` | Print current normal and ominous cooldown durations. | `zvaults.admin.getdelay` |
 | `/zvaults setdelay <normal> [ominous]` | Update cooldowns live. `<normal>` is required; `[ominous]` is optional. Values must be `≥ 0`. Saves `config.yml` and reloads settings in place. | `zvaults.admin.setdelay` |
 | `/zvaults resetglobal` | Wipe **all** cooldown data from cache + storage. | `zvaults.admin.reset.global` |
-| `/zvaults resetplayer <player>` | Wipe cooldown data for one player. Works on offline players — the UUID is resolved from the username you provide. | `zvaults.admin.reset.player` |
+| `/zvaults resetplayer <player>` | Clear one player’s cooldowns, even while they’re offline. If there’s nothing saved for that name, the command tells you. | `zvaults.admin.reset.player` |
 | `/zvaults reload` | Re-read `config.yml` and `messages.yml`. Warns if the configured storage type differs from the one in use. | `zvaults.admin.reload` |
 
 > **Note:** Only the `/zvaults` root command is registered — there are no built-in aliases.
@@ -194,7 +194,7 @@ All commands are subcommands of `/zvaults`. Tab-completion is provided for the s
 | Node | Default | Effect |
 |---|---|---|
 | `zvaults.use` | `true` (all players) | Required to interact with vaults under the ZVaults cooldown system. Negate it and the player's vault clicks are silently blocked by the plugin. |
-| `zvaults.bypass` | `op` | Skips the cooldown **check** — the player can always open the vault. The timestamp is still recorded, so revoking this node subjects the player to cooldown from their last open. |
+| `zvaults.bypass` | `op` | Skips the cooldown check. The last open still counts if you revoke bypass. |
 | `zvaults.forceunlock` | `op` | Allows sneak + right-click with a trial key to clear the vault's rewarded-players list (see [Force unlock](#force-unlock)). |
 | `zvaults.admin.getdelay` | `op` | `/zvaults getdelay`. |
 | `zvaults.admin.setdelay` | `op` | `/zvaults setdelay`. |
@@ -274,7 +274,7 @@ Upserts use `ON CONFLICT(player_uuid, vault_key) DO UPDATE` on SQLite and `ON DU
 
 ### What bypass does
 
-- Skips the "is this player still on cooldown?" gate — the player is never denied.
+- Skips the time check on a normal vault open. The player still needs `zvaults.use`.
 - Still records a timestamp **after** vanilla confirms the vault dispensed loot. The write path is identical to a non-bypass open.
 - The timestamp lands in cache + active storage backend (and, for YAML, the `data.yml` file is flushed immediately).
 
@@ -291,7 +291,7 @@ Concretely:
 
 ### What bypass does **not** do
 
-- Does **not** skip the force-unlock path — a sneaking player with a trial key always goes through the force-unlock branch (which requires `zvaults.forceunlock`, not `zvaults.bypass`).
+- Force unlock has its own permission, `zvaults.forceunlock`. Bypass won’t grant it.
 - Does **not** suppress the debug trace — `debug.cooldown-start-log: true` will still log bypass-triggered cooldown writes.
 - Does **not** imply `zvaults.use`. If `zvaults.use` is negated, the player's vault click is blocked before the bypass branch is ever reached.
 
@@ -303,7 +303,7 @@ Vanilla trial vaults keep a per-vault list of players who've already been reward
 
 ### How to trigger it
 
-**Sneak** (Shift) + **right-click** a `VAULT` block while holding a **trial key** (`TRIAL_KEY` or `OMINOUS_TRIAL_KEY`). The player must have the `zvaults.forceunlock` permission (default `op`).
+**Sneak** (Shift) + **right-click** the vault with a `TRIAL_KEY` or `OMINOUS_TRIAL_KEY` in your **main hand**. You’ll need `zvaults.forceunlock` (default `op`).
 
 ### What it does
 
@@ -442,7 +442,7 @@ Behavior that isn't obvious from the config or command list, grouped by where ad
 ### Permissions
 
 - `zvaults.use` defaults to `true` — **all players** are under cooldown logic by default. Negating it causes ZVaults to cancel the click and silently deny both the block and item interaction. The player sees no cooldown message and no deny sound; the vault simply doesn't open.
-- The `zvaults.use` check is only evaluated on a **non-sneaking** click. A sneaking right-click with a trial key takes the force-unlock branch first, so a player with only `zvaults.forceunlock` (and no `zvaults.use`) can still force-unlock a vault.
+- Force unlock only needs `zvaults.forceunlock`. For regular opens, ZVaults checks `zvaults.use` whichever hand holds the key.
 - `zvaults.bypass` and `zvaults.forceunlock` are independent — granting one does **not** grant the other.
 - `zvaults.admin.*` does **not** include `zvaults.use` or `zvaults.bypass`. Admins who also need to open vaults need those nodes explicitly.
 
@@ -460,9 +460,9 @@ Behavior that isn't obvious from the config or command list, grouped by where ad
 
 ### Trial keys and force unlock
 
-- Only sneaking with a `TRIAL_KEY` or `OMINOUS_TRIAL_KEY` triggers the force-unlock branch. Any other held item (or an empty hand) is ignored entirely by the plugin.
+- Use either hand for a regular vault open. The force unlock shortcut only works with a trial key in your main hand.
 - Force unlock does not consume the trial key and does not dispense loot — the player must right-click again (without sneaking) to trigger the vanilla dispense.
-- If the player is sneaking but lacks `zvaults.forceunlock`, ZVaults does **not** apply cooldown enforcement to that click — the plugin bails out of its own logic and lets vanilla handle the interaction normally. There is no permission combination that makes a sneaking + trial-key click hit the cooldown gate; sneaking is always routed to the force-unlock branch, which either unlocks the vault or defers to vanilla.
+- If you sneak without `zvaults.forceunlock`, the usual permission and cooldown checks still apply.
 
 ### Storage & reload
 
@@ -528,7 +528,7 @@ This means the plugin failed to enable. Check the startup log for a `Failed to e
 
 - Player must have `zvaults.forceunlock` (default `op`).
 - Player must be **sneaking** when right-clicking.
-- Player must be holding a `TRIAL_KEY` or `OMINOUS_TRIAL_KEY` in the **main hand**. Off-hand clicks are ignored.
+- Put the `TRIAL_KEY` or `OMINOUS_TRIAL_KEY` in your **main hand**. An off-hand key counts as a regular open.
 - Target block must be a `VAULT` block. Trial spawners are not vaults.
 
 ### Too much log spam after enabling debug
