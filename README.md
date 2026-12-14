@@ -23,7 +23,7 @@ ZVaults wraps the vanilla trial vault mechanic without replacing it: vanilla sti
 - ✅ Per-player and global cooldown wipes.
 - ❌ Not a loot-table editor; ZVaults does not change what the vault drops.
 - ❌ Not a throttle per time window — it enforces one cooldown per (player, vault) pair at a time, not N opens per hour.
-- ❌ Storage backend (`storage.type`) is **not** hot-reloadable — changing it requires a full server restart.
+- ❌ Changing `storage.type` or the MySQL connection settings requires a full server restart.
 - ❌ Trial keys only; the listener ignores any other held item.
 
 ---
@@ -73,7 +73,7 @@ ZVaults wraps the vanilla trial vault mechanic without replacing it: vanilla sti
    ```
    /zvaults reload
    ```
-   > **Note:** If you change `storage.type`, run a **full server restart**. Switching backends at runtime is not supported.
+   > **Note:** Restart the server if you changed `storage.type` or any of the MySQL connection settings.
 
 ---
 
@@ -183,7 +183,7 @@ All commands are subcommands of `/zvaults`. Tab-completion is provided for the s
 | `/zvaults setdelay <normal> [ominous]` | Update cooldowns live. `<normal>` is required; `[ominous]` is optional. Values must be `≥ 0`. Saves `config.yml` and reloads settings in place. | `zvaults.admin.setdelay` |
 | `/zvaults resetglobal` | Wipe **all** cooldown data from cache + storage. | `zvaults.admin.reset.global` |
 | `/zvaults resetplayer <player>` | Wipe cooldown data for one player. Works on offline players — the UUID is resolved from the username you provide. | `zvaults.admin.reset.player` |
-| `/zvaults reload` | Re-read `config.yml` and `messages.yml`. Emits a warning if `storage.type` changed (requires a restart to take effect). | `zvaults.admin.reload` |
+| `/zvaults reload` | Re-read `config.yml` and `messages.yml`. Warns if the configured storage type differs from the one in use. | `zvaults.admin.reload` |
 
 > **Note:** Only the `/zvaults` root command is registered — there are no built-in aliases.
 
@@ -207,7 +207,7 @@ All commands are subcommands of `/zvaults`. Tab-completion is provided for the s
 
 ## Storage backends
 
-ZVaults ships three storage backends. The backend is selected once at enable-time from `storage.type` in `config.yml` — **changing it later requires a full server restart**. All three back an in-memory cache that is hydrated from the active backend on startup; every cooldown read hits the cache, and writes are mirrored to both cache and backend.
+ZVaults reads cooldowns into memory when the server starts. It checks that local copy on each click and updates it after a successful write.
 
 ### YAML (default)
 
@@ -239,7 +239,7 @@ b7a3e0f2-4c1a-4f44-9c35-9b3c5e4f1e77:
 - JDBC URL template: `jdbc:mysql://<host>:<port>/<database>?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC`
 - Pool: HikariCP with a max pool size of 10 connections (pool name `ZVaults-MySQL`).
 - The database must already exist — ZVaults does not issue `CREATE DATABASE`.
-- Recommended for networks where multiple servers need to share cooldown state against a common DB. Note: ZVaults does not push live cache-invalidation events between servers — each server's cache is hydrated once at enable-time.
+> **Sharing a database?** Each server keeps its own copy of the cooldowns. If a player opens a vault on one server, a second server can still let them open it straight away. The same goes for resets. `/zvaults reload` won’t refresh that copy.
 
 ### SQL schema (SQLite + MySQL)
 
@@ -262,9 +262,9 @@ Upserts use `ON CONFLICT(player_uuid, vault_key) DO UPDATE` on SQLite and `ON DU
 |---|---|---|---|
 | `yaml` | None | Small servers, quick install | Human-readable; every write flushes to disk. |
 | `sqlite` | Minimal | Single server wanting DB semantics | Max 1 pool connection; zero ops overhead. |
-| `mysql` | External DB | Multi-server setups sharing cooldowns | Requires pre-created database and network access. |
+| `mysql` | External DB | Keeping cooldowns in an existing database | Each server has its own cache. Changes don’t sync live. |
 
-> **Reminder:** changing `storage.type` at runtime is **not** supported. Run a full server restart after swapping backends. `/zvaults reload` will log a warning if it detects `storage.type` changed and will not switch the live backend.
+> **Restart the server** after changing `storage.type` or any of the MySQL connection settings. `/zvaults reload` keeps the existing connection.
 
 ---
 
@@ -507,7 +507,7 @@ This is intentional. The YAML backend does not create `data.yml` until the first
 
 ### Changing `storage.type` in `config.yml` has no effect
 
-`storage.type` is only read once at plugin enable. `/zvaults reload` will log a warning and keep the currently-active backend. **Restart the server** to switch backends.
+`/zvaults reload` checks the configured type against the backend the server started with. If they differ, it logs a warning. Restart the server to switch backends or pick up new MySQL connection settings.
 
 ### `/zvaults` commands return "unknown command"
 
