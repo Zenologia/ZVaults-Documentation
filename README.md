@@ -186,10 +186,10 @@ All commands are subcommands of `/zvaults`. Tab-completion is provided for the s
 | Command | Description | Permission |
 |---|---|---|
 | `/zvaults getdelay` | Print current normal and ominous cooldown durations. | `zvaults.admin.getdelay` |
-| `/zvaults setdelay <normal> [ominous]` | Update cooldowns live. `<normal>` is required; `[ominous]` is optional. Values must be `≥ 0`. Saves `config.yml` and reloads settings in place. | `zvaults.admin.setdelay` |
+| `/zvaults setdelay <normal> [ominous]` | Set cooldowns in whole seconds (0 or more). Omit the second value to keep the current ominous cooldown. Changes take effect immediately and are saved to `config.yml`. If the file is invalid, the command leaves it untouched. | `zvaults.admin.setdelay` |
 | `/zvaults resetglobal` | Wipe **all** cooldown data from cache + storage. | `zvaults.admin.reset.global` |
 | `/zvaults resetplayer <player>` | Clear one player’s cooldowns, even while they’re offline. If there’s nothing saved for that name, the command tells you. | `zvaults.admin.reset.player` |
-| `/zvaults reload` | Re-read `config.yml` and `messages.yml`. Warns if the configured storage type differs from the one in use. | `zvaults.admin.reload` |
+| `/zvaults reload` | Reload `config.yml` and `messages.yml`. If either file is invalid, ZVaults reports the failure and keeps the last working settings. | `zvaults.admin.reload` |
 
 > **Note:** Only the `/zvaults` root command is registered — there are no built-in aliases.
 
@@ -472,7 +472,8 @@ Behavior that isn't obvious from the config or command list, grouped by where ad
 
 ### Storage & reload
 
-- `/zvaults reload` re-reads `config.yml` and `messages.yml`, and restarts the autosave timer with the new interval. It does **not** swap storage backends — changing `storage.type` requires a full server restart.
+- A successful `/zvaults reload` restarts the autosave timer with the new interval. If the reload fails, the timer stays on its previous schedule.
+- ZVaults warns if `storage.type` differs from the backend in use. Restart the server to switch backends or apply new MySQL connection settings.
 - Shared MySQL: each server keeps its own in-memory cache hydrated once at enable-time. If you reset cooldowns via SQL on one server while others are running, their caches will still serve the stale timestamps until they restart or the entries are individually overwritten.
 
 ### Server timing
@@ -511,6 +512,10 @@ Check the player’s effective `zvaults.bypass` permission in that world. A save
 ### `data.yml` isn't appearing in the data folder
 
 This is intentional. The YAML backend does not create `data.yml` until the first cooldown is committed. Have any player (bypass or not) successfully open a vault and the file will appear on the next write.
+
+### “Reload failed. Previous settings kept. Check the console.”
+
+A failed reload leaves your cooldowns alone, even if you set them to `0`. Look for `Could not reload ZVaults` in the server log, fix the file named there and run `/zvaults reload` again. Use `/zvaults getdelay` to check both values.
 
 ### Changing `storage.type` in `config.yml` has no effect
 
